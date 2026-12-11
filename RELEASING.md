@@ -1,6 +1,6 @@
 # Releasing `@finsour/mcp`
 
-Nothing is published without the owner's yes. This is the whole path from "the code is done" to "a person can install it", written so it can be followed cold.
+Nothing is published without the owner's yes. 1.0.0 is on npm; the next section is how publishing works now. The rest is the whole path from "the code is done" to "a person can install it", written so it can be followed cold.
 
 A release is **four artifacts and one deployment**, each with its own check:
 
@@ -14,7 +14,56 @@ A release is **four artifacts and one deployment**, each with its own check:
 
 Everything that runs a server for customers runs in `ap-south-1`. GHCR only distributes the image; the container that serves customers is built and run on the staging host.
 
+## Publishing to npm: how it works now (since 1.0.0, 11 December 2026)
+
+This section is the current truth and wins over anything older further down. Both packages follow it.
+
+**Where things are**
+
+| What                             | Value                                                                                                                                                                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| npm account                      | user `finsour` (owns the `@finsour` scope; no npm organisation is needed). Account email `tech@finsour.io`, which npm publishes in package metadata.                                                                                     |
+| 2FA                              | on, mode "Authorization and writes", with a security key / authenticator held by the owner.                                                                                                                                              |
+| Packages                         | `@finsour/sdk` and `@finsour/mcp`, both public, Apache-2.0, `latest` = 1.0.0. npm also lists a `0.0.0-stage` version it made itself during publishing; ignore it.                                                                        |
+| Publishing access (each package) | "Require two-factor authentication and disallow bypass 2fa tokens". No npm token exists anywhere.                                                                                                                                        |
+| Trusted publisher (each package) | GitHub Actions, user `finsour`, repository `finsour-sdk` / `finsour-mcp`, workflow `release.yml`, no environment, label `release`. **Stage only**: "Allow npm publish" is off, as npm recommends.                                        |
+| Repositories                     | public, github.com/finsour/finsour-sdk and github.com/finsour/finsour-mcp, branch `main`. Pushes use the GitHub account `finsour` (not a personal account). Commits are authored `FinSour <315647220+finsour@users.noreply.github.com>`. |
+| Order                            | the MCP depends on `@finsour/sdk` from npm (`^1.0.0`), so an SDK change the MCP needs is released first.                                                                                                                                 |
+
+**A normal release (the workflow stages, a person approves)**
+
+1. Make the change on `main`, with `npm run verify` green.
+2. Bump the version in every place `npm run release:check` checks (for the MCP: `package.json`, `src/contract.ts` `SERVER_VERSION`, `server.json` twice, `manifest.json`, the `CHANGELOG.md` heading; for the SDK: `package.json`, `SDK_VERSION` in `src/contract.ts`, the `CHANGELOG.md` heading). Run `npm run release:check -- --tag vX.Y.Z`.
+3. If the MCP needs a new SDK version, release the SDK first, then in finsour-mcp run `npm install --package-lock-only` **from inside the finsour-mcp folder** (never with `--prefix`: that once added the package to itself as a dependency), then `npm ci` and `npm run verify`, and commit `package-lock.json`.
+4. Commit, push `main`, then push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. The `Release` workflow verifies, builds and runs `npm stage publish` through OIDC (npm 11.15 or later). Nothing is installable yet.
+5. Approve: on npmjs.com, avatar menu, Staged Packages, approve the version with 2FA (or `npm stage approve <stage-id>` in a terminal; `npm stage list` shows the id). Reject a bad one with `npm stage reject <stage-id>`.
+6. Check: `npm view @finsour/<name> version` and, for the MCP, `npx -y @finsour/mcp@X.Y.Z --help` from an empty folder.
+
+The two trusted-publisher links were saved on 11 December 2026 as "pending validation". npm asks for a release through the workflow before 13 December 2026 to validate them. If they have lapsed, add them again with the values in the table (package page, Settings, Trusted Publisher).
+
+**By hand (only if the workflow cannot run)**
+
+From a terminal where the person can answer the 2FA prompt (a non-interactive shell fails with `EOTP`):
+
+```
+npm login                    # web sign-in; npm emails a code on a new computer
+npm whoami                   # finsour
+npm publish --access public  # in the package folder; npm prints an auth URL, approve it with 2FA
+```
+
+For the SDK, `prepublishOnly` runs `release:check` and a fresh build first. For the MCP, run `release:check` and `verify` yourself first. Provenance is attached only to releases made by the workflow.
+
+**How 1.0.0 went out (11 December 2026, for reference)**
+
+1. Both histories were replaced by one clean commit each, authored by FinSour, with `CLAUDE.md` and `PLAN.md` left out (kept locally through `.git/info/exclude`). The full history is in the local branch `backup/pre-public-history`, which is never pushed. Then both repositories were made public.
+2. A scan of both trees, both full histories, `dist/` and the API contract found no data-vendor names.
+3. `@finsour/sdk` 1.0.0 was published by hand (above), then the MCP lockfile was regenerated against it, `npm audit fix` (in-range only) brought the MCP's runtime audit to 0, `verify` passed (546 tests), and `@finsour/mcp` 1.0.0 was published by hand.
+4. The trusted publishers and the publishing-access setting were then set on both packages, and both `release.yml` files were switched from `npm publish` to `npm stage publish`.
+5. The docs guide went live at https://docs.finsour.io/getting-started/mcp (finsour-suite #267, release #268).
+
 ## What is still a placeholder
+
+Settled at 1.0.0: the repository (`finsour/finsour-mcp`, public), the licence (Apache-2.0, `private` removed) and the npm scope (`@finsour`, owned by the npm user `finsour`). Still open below: the security contact, the registry namespace, the extension icon and privacy URL, and the hosted URL.
 
 Each value below is a guess that the owner confirms or replaces before the first real release. All of them are plain text in the files named.
 
