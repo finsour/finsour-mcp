@@ -112,8 +112,8 @@ jobs:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
 
-      - name: Use an npm that supports trusted publishing
-        run: npm install --global npm@11.5.1
+      - name: Use an npm that supports staged trusted publishing
+        run: npm install --global npm@^11.15.0
 
       - name: Install and build
         run: |
@@ -141,11 +141,13 @@ jobs:
         if: env.DRY_RUN == 'true'
         run: npm pack --dry-run
 
-      - name: Publish to npm
+      # STAGED, NOT LIVE: the trusted publisher may only stage. A maintainer approves the staged version with 2FA
+      # (npmjs.com, Staged Packages, or `npm stage approve <id>`) before anyone can install it.
+      - name: Stage on npm for approval
         if: env.DRY_RUN != 'true'
         env:
           DIST_TAG: ${{ steps.tag.outputs.dist_tag }}
-        run: npm publish --access public --tag "$DIST_TAG"
+        run: npm stage publish --access public --tag "$DIST_TAG"
 
   docker:
     needs: [verify, npm]
