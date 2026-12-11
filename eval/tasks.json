@@ -1,0 +1,68 @@
+[
+  {
+    "id": "vehicle-owner",
+    "prompt": "Who is the registered owner of vehicle MH12AB1234?",
+    "expectedTool": "vehicle_owner",
+    "expectedArgs": { "registrationNumber": "MH12AB1234" }
+  },
+  {
+    "id": "vehicle-rc",
+    "prompt": "I need the RC details for DL3CAB1234. Is the registration still valid?",
+    "expectedTool": "vehicle_rc",
+    "expectedArgs": { "registrationNumber": "DL3CAB1234" }
+  },
+  {
+    "id": "vehicle-challans",
+    "prompt": "Does our truck KA01AB1234 have any unpaid traffic challans?",
+    "expectedTool": "vehicle_challans",
+    "expectedArgs": { "registrationNumber": "KA01AB1234" }
+  },
+  {
+    "id": "business-gstin",
+    "prompt": "Check GSTIN 27ABCDE1234F1Z5 for me. Is it active, and what is the business registered as?",
+    "expectedTool": "business_gstin",
+    "expectedArgs": { "gstin": "27ABCDE1234F1Z5" }
+  },
+  {
+    "id": "banking-account",
+    "prompt": "Does bank account 000123456789 with IFSC ABCD0123456 exist? Please don't send any money to it.",
+    "expectedTool": "banking_bank_account",
+    "expectedArgs": { "accountNumber": "000123456789", "ifsc": "ABCD0123456" }
+  },
+  {
+    "id": "logistics-eway-bill",
+    "prompt": "Look up e-way bill 123456789012 and tell me whether it is still valid.",
+    "expectedTool": "logistics_eway_bill",
+    "expectedArgs": { "ewayBillNumber": "123456789012" }
+  },
+  {
+    "id": "logistics-toll-rates",
+    "prompt": "What are the published toll rates for the plaza with code 1234?",
+    "expectedTool": "logistics_toll_plaza_rates",
+    "expectedArgs": { "tollPlazaCode": "1234" }
+  },
+  {
+    "id": "identity-pan",
+    "prompt": "Can you verify that PAN ABCDE1234F is genuine and active?",
+    "expectedTool": "identity_pan",
+    "expectedArgs": { "pan": "ABCDE1234F" }
+  },
+  {
+    "id": "document-pan-card",
+    "prompt": "Read the PAN card scan saved at scans/pan-front.jpg.",
+    "expectedTool": "documents_pan_card",
+    "expectedArgs": { "path": "scans/pan-front.jpg" }
+  },
+  {
+    "id": "wallet-balance",
+    "prompt": "How much credit is left in our FinSour wallet?",
+    "expectedTool": "finsour_get_balance",
+    "expectedArgs": {}
+  },
+  {
+    "id": "list-apis",
+    "prompt": "What kinds of checks can I run with this account, and what does each one cost?",
+    "expectedTool": "finsour_list_apis",
+    "expectedArgs": {}
+  }
+]

@@ -1,0 +1,47 @@
+# The one check a pull request gets: `npm run verify`. (`npm run release:check` is not run here: it refuses a package
+# whose files disagree about the version, and it is the release workflow's job.)
+#
+# PULL REQUESTS AND BY HAND, NOTHING ELSE. The organisation keeps CI minimal on purpose (the platform repository runs
+# one job on a pull request and one on a push), so this file has no `push` trigger and no schedule. A push trigger is the
+# owner's word, not a default to add.
+#
+# `@finsour/sdk` is a normal dependency, installed from the npm registry by `npm ci` like every other. It must be
+# published before this job can pass.
+#
+# Actions are pinned by major version here. PIN BY COMMIT SHA before the repository takes outside contributors: a tag can
+# be moved, a SHA cannot.
+
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the MCP server
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Verify
+        run: npm run verify

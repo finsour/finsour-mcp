@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "finsour": {
+      "command": "npx",
+      "args": ["-y", "@finsour/mcp", "--files-root", "/path/to/documents"],
+      "env": {
+        "FINSOUR_API_KEY": "fs_test_..."
+      }
+    }
+  }
+}

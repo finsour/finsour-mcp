@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.finsour/finsour-mcp",
+  "title": "FinSour",
+  "description": "FinSour verification APIs as tools for AI assistants: vehicle, GST, PAN and bank checks.",
+  "version": "1.0.0",
+  "websiteUrl": "https://github.com/finsour/finsour-mcp#readme",
+  "repository": {
+    "url": "https://github.com/finsour/finsour-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@finsour/mcp",
+      "version": "1.0.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "FINSOUR_API_KEY",
+          "description": "Your FinSour API key. fs_test_... uses the sandbox and test credit; fs_live_... is refused unless the server is started with --allow-production.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string",
+          "placeholder": "fs_test_..."
+        }
+      ]
+    }
+  ]
+}

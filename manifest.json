@@ -1,0 +1,71 @@
+{
+  "manifest_version": "0.3",
+  "name": "finsour-mcp",
+  "display_name": "FinSour Verification",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "description": "Run FinSour verification checks (vehicle, business, identity, bank) from Claude.",
+  "long_description": "Lets Claude run FinSour verification checks: look up a vehicle, check a GSTIN, check a bank account, read a PAN card scan.\n\nStart with a sandbox key (it begins with fs_test_): it spends test credit and only answers for FinSour's published test values. A production key (fs_live_) is refused unless you switch on the production option, and then every call spends real money, within a spend cap and a price confirmation.\n\nSafe by design: Claude never supplies a person's consent (you are asked each time), results arrive with names, dates of birth, addresses and mobile numbers withheld, and documents are read only from the one folder you choose.",
+  "author": {
+    "name": "FinSour",
+    "url": "https://github.com/finsour"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/finsour/finsour-mcp"
+  },
+  "homepage": "https://github.com/finsour/finsour-mcp#readme",
+  "documentation": "https://github.com/finsour/finsour-mcp#readme",
+  "support": "https://github.com/finsour/finsour-mcp/issues",
+  "keywords": ["finsour", "verification", "kyc", "india", "mcp"],
+  "server": {
+    "type": "node",
+    "entry_point": "launch.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/launch.mjs"],
+      "env": {
+        "FINSOUR_API_KEY": "${user_config.api_key}",
+        "FINSOUR_MCPB_FILES_ROOT": "${user_config.files_root}",
+        "FINSOUR_MCPB_TOOLSETS": "${user_config.toolsets}",
+        "FINSOUR_MCPB_ALLOW_PRODUCTION": "${user_config.allow_production}"
+      }
+    }
+  },
+  "tools_generated": true,
+  "prompts_generated": true,
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=20"
+    }
+  },
+  "user_config": {
+    "api_key": {
+      "type": "string",
+      "title": "FinSour API key",
+      "description": "Your FinSour API key. Start with a sandbox key (fs_test_...): it spends test credit, never real money. It is stored in your system's secure storage.",
+      "sensitive": true,
+      "required": true
+    },
+    "files_root": {
+      "type": "directory",
+      "title": "Documents folder (optional)",
+      "description": "The one folder Claude may read documents from (a PDF, JPEG or PNG of a PAN card, an Aadhaar card or a registration certificate). Leave it empty to turn document reading off. Choose a folder that holds only the documents you mean to share, not your home folder or Downloads.",
+      "required": false
+    },
+    "toolsets": {
+      "type": "string",
+      "title": "API families (optional)",
+      "description": "Offer only these families, comma-separated, from: vehicle, identity, business, logistics, banking, documents. Leave it empty to offer every family.",
+      "required": false
+    },
+    "allow_production": {
+      "type": "boolean",
+      "title": "Allow production keys",
+      "description": "Off by default. Turn on only to use a production key (fs_live_...). Every call then spends real money, capped at 100 rupees per session, and any call over 10 rupees asks you first.",
+      "default": false,
+      "required": false
+    }
+  }
+}

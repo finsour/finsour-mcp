@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  // Generated and vendored files are never linted: src/generated is emitted by scripts/generate.mjs
+  // from spec/, and spec/ is a verbatim copy of the platform's published OpenAPI document.
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "src/generated/**", "spec/**"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "rules": {
+    "no-debugger": "error",
+    "no-eval": "error"
+  }
+}

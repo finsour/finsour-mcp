@@ -1,0 +1,104 @@
+# Ingress for the MCP server on the staging host: `mcp.staging.finsour.io` -> 127.0.0.1:8787.
+#
+# THIS IS A SNIPPET FOR THE HOST'S EXISTING CADDY, NOT A CADDYFILE OF ITS OWN. The host runs one Caddy, with the Route53
+# DNS-01 setup and the platform's Caddyfile (`infra/caddy/Caddyfile.staging` in the `finsour` repository, installed at
+# /etc/caddy/Caddyfile). It is installed as /etc/caddy/conf.d/mcp.caddy and pulled in by one line at the END of that
+# file:
+#
+#   import /etc/caddy/conf.d/*.caddy
+#
+# deploy/RUNBOOK.md Part 4 does both. TWO THINGS FOLLOW FROM IT, and the runbook says both again where they bite:
+#
+#   - THE PLATFORM'S DEPLOY OVERWRITES /etc/caddy/Caddyfile (its runbooks `cp` the repository's file over it), which
+#     removes the import line and with it this site. After any platform deploy that touches Caddy, re-run Part 4.2's
+#     "the import line" block. The lasting fix is one line in the platform's Caddyfile.staging, which is the platform
+#     lane's file and is not changed from here (its gate, tools/check-caddy-planes.mjs, parses that file).
+#   - NO TLS DIRECTIVE HERE. The global `acme_dns route53` in the platform's file makes Caddy get this name's certificate
+#     by DNS-01, with no inbound connection and no A record needed first. The instance role may write TXT records named
+#     `_acme-challenge.*` in the zone `staging.finsour.io`, which covers this name.
+#
+# This block is SELF-CONTAINED: it uses none of the platform file's snippets, so an edit there cannot change what this
+# serves, and the order of the two files does not matter.
+#
+# WHAT IS SERVED. Three paths reach the server: /mcp (the MCP endpoint), /healthz and /readyz. Every other path, /metrics
+# and /internal* included, answers 404 here without asking the server. The MCP endpoint is authenticated by the server
+# itself (a bearer API key per session); this file adds no authentication and trusts nothing about the caller.
+#
+# STREAMING MUST NOT BE BUFFERED. A tool call answers as a server-sent event stream, and a client may hold a GET stream
+# open for the life of its session. `flush_interval -1` sends every chunk as it arrives. There is no `encode` directive on
+# purpose: compression buffers a stream. There are no read or write timeouts either; the server closes idle sessions
+# itself (FINSOUR_MCP_SESSION_IDLE_SECONDS).
+#
+# THE UPSTREAM KEEP-ALIVE IS SHORTER THAN THE SERVER'S ON PURPOSE. The server closes an idle connection after 65 seconds
+# (keepAliveTimeout in src/http/server.ts); Caddy's default is to keep an idle upstream connection for two minutes, and
+# a proxy that reuses a connection the other side has just closed hands the client a 502. `keepalive 30s` makes Caddy
+# the side that closes first. `compression off` stops Caddy asking the server for gzip, which would buffer a stream.
+#
+# NO PER-IP RATE LIMIT HERE. Standard Caddy has no rate-limit module, and every limit in the server is per API key, which an
+# attacker defeats by inventing a key per request. A limit per client address on /mcp is the owner's choice (a Caddy build
+# with a rate-limit plugin, or AWS WAF in front of the host): deploy/RUNBOOK.md, Part 4.6.
+#
+# THE CLIENT ADDRESS. As in the platform's file, there is NO `trusted_proxies` anywhere: this process is the first hop and
+# trusts nobody, so Caddy ignores any X-Forwarded-For, -Proto or -Host the caller sent and writes its own from the TCP
+# peer. The platform's gate fails if a `trusted_proxies` ever appears in its file; do not add one here or in the global
+# options. The three header_up lines below set the same headers outright, which holds even if a global option ever did
+# trust a proxy (Caddy applies header_up after it computes its own, so a set replaces whatever the caller sent).
+# `X-Request-Id` is dropped for the same reason the platform drops it: no caller chooses a request id.
+#
+# THE ACCESS LOG KEEPS CREDENTIALS OUT. Caddy redacts Authorization by default, but NOT `X-Api-Key`, which the server
+# also accepts as the key. Both are deleted from the log line outright.
+#
+# NOT VALIDATED BY A CADDY BINARY WHEN THIS WAS WRITTEN (none on the authoring machine). Every construct below is from
+# Caddy's documentation. `sudo caddy validate` on the host is its first parse (Part 4.3), and it runs before any reload.
+
+mcp.staging.finsour.io {
+	# A cap on the request body, a little above the server's own (FINSOUR_MCP_MAX_BODY_BYTES, 1 MiB by default), which
+	# answers 413 itself. This is the proxy's guard for a body that is still arriving; keep it above the server's.
+	request_body {
+		max_size 2MB
+	}
+
+	@served path /mcp /healthz /readyz
+
+	handle @served {
+		reverse_proxy 127.0.0.1:8787 {
+			flush_interval -1
+			header_up -X-Request-Id
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 5s
+				keepalive 30s
+				compression off
+			}
+		}
+	}
+
+	# Anything else is a mistake, and says so without reaching the server.
+	handle {
+		respond 404
+	}
+
+	# The platform's API-response headers, verbatim in value (`defer` applies them after the proxied response's own, so a
+	# response carries exactly one of each). Cross-Origin-Resource-Policy is left out: the platform sets `same-site` on
+	# its APIs, and a browser-based MCP client on another site would be blocked by it.
+	header {
+		defer
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+	}
+
+	log {
+		output stdout
+		format filter {
+			wrap console
+			fields {
+				request>headers>Authorization delete
+				request>headers>X-Api-Key delete
+				request>headers>Cookie delete
+			}
+		}
+	}
+}

@@ -1,0 +1,75 @@
+# The FinSour MCP server in remote mode, on the staging host (`finsour-staging`, ap-south-1).
+#
+# A COMPOSE PROJECT OF ITS OWN, BESIDE THE PLATFORM'S AND NOT INSIDE IT. The platform's stack is `infra/compose/app.yml`
+# in the `finsour` repository, a CI-gated file whose services are each declared once on purpose; this server has its
+# own release train (npm, a registry entry, an extension) and joins none of the platform's networks. It reaches the
+# FinSour API the way any customer does, over HTTPS at FINSOUR_BASE_URL, so the platform's plane header, its denials and
+# its rate limits apply to it exactly as to a customer. REJECTED: joining the platform's compose network to call
+# api-edge directly. It would skip the host Caddy's rewrites and denials and tie two release trains together.
+#
+# THE SERVER SEES THE API FROM THE HOST'S ELASTIC IP. Its calls to the gateway leave through this host, so a customer key
+# with an IP allowlist (AUTH_IP_NOT_ALLOWED) must list the host's address for the hosted server to work. The README says so.
+#
+# BUILD CONTEXT: the repository folder (one level up from this file); `@finsour/sdk` comes from the npm registry.
+# `docker compose -f deploy/compose.yaml build` is the same build as `npm run docker:build`.
+#
+# NO SECRET IS IN THIS FILE OR IN `.env`: the server holds no key of its own (see .env.example).
+#
+# Run it from the repository folder:
+#   cp deploy/.env.example deploy/.env
+#   docker compose -f deploy/compose.yaml build
+#   docker compose -f deploy/compose.yaml up -d
+
+name: finsour-mcp
+
+services:
+  finsour-mcp:
+    image: finsour-mcp:${FINSOUR_MCP_TAG:-1.0.0}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${FINSOUR_MCP_TAG:-1.0.0}
+        GIT_SHA: ${GIT_SHA:-unknown}
+    # `init` puts a minimal init (tini) at PID 1, so SIGTERM from `docker stop` reaches node as a signal it handles and
+    # an orphaned child is reaped. The server closes its sessions on SIGTERM; this keeps that path honest.
+    init: true
+    restart: unless-stopped
+    # The container is given 30 seconds after SIGTERM, 10 more than FINSOUR_MCP_SHUTDOWN_GRACE_SECONDS (20), so the
+    # server's own drain finishes before Docker's SIGKILL.
+    stop_grace_period: 30s
+    env_file:
+      - .env
+    # `environment:` beats `env_file:`. These are the values the rest of this file depends on (the published port, the
+    # image's health check), so a stray line in `.env` cannot move them. Both spellings of the port are pinned because
+    # the server reads either.
+    environment:
+      NODE_ENV: production
+      FINSOUR_MCP_HOST: 0.0.0.0
+      FINSOUR_MCP_PORT: '8787'
+      PORT: '8787'
+    # LOOPBACK ONLY. The host's Caddy (Caddyfile.snippet) is the one client of this port. Published on every interface,
+    # it would be a plaintext listener on the host that skips TLS, the security headers and the path allowlist. The
+    # security group admits 443 and nothing else, but a port that is private on the host does not depend on that.
+    ports:
+      - '127.0.0.1:8787:8787'
+    # The process writes nothing to disk. A read-only root filesystem with a small tmpfs for Node's scratch space means
+    # a compromised process cannot plant a file that survives a restart.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Every service of the platform declares a memory limit, and for the same reason: without one a leak takes the host.
+    # 500 sessions of in-memory state is far inside 256 MB; the number is a ceiling, not a measurement.
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    # The image's HEALTHCHECK (/healthz, every 15 s) is what `docker ps` reports. It is not repeated here.

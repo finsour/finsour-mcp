@@ -1,0 +1,23 @@
+# Read by BuildKit for `Dockerfile` (a Dockerfile named X reads X.dockerignore beside it).
+#
+# The build context is this folder. The container builds its own node_modules and dist, and the build needs only
+# package.json, the lockfile, tsconfig.json, tsup.config.ts and src/. Everything else stays out.
+
+node_modules
+dist
+.git
+.github
+coverage
+*.tgz
+.env
+.env.*
+test
+eval
+configs
+deploy
+scripts
+release
+spec
+*.md
+server.json
+manifest.json

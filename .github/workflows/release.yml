@@ -1,0 +1,247 @@
+# Publishes a release: the npm package, the container image and the Claude Desktop extension.
+#
+#   - On a tag `v*` (pushed by the owner after RELEASING.md's steps) it publishes for real.
+#   - By hand (workflow_dispatch) it is a DRY RUN unless `dry_run` is unticked on a tag. A dry run verifies, builds and
+#     packs everything and publishes nothing, so a release can be rehearsed before the tag exists.
+#
+# WHAT IT REFUSES. A package.json that still says `"private": true`, a missing licence, a `@finsour/sdk` dependency that
+# is still a `file:` link, a tag that is not `v<package.json version>`, and files that disagree about the version
+# (`scripts/release-check.mjs --publish`). A dry run lists the problems as a warning and carries on.
+#
+# THE SDK is a normal dependency from the npm registry (`@finsour/sdk`, published before this package), so no job checks
+# it out: `npm ci` installs it.
+#
+# NPM: TRUSTED PUBLISHING. No npm token is stored. The publish job asks GitHub for an OIDC identity (`id-token: write`),
+# and npm accepts it from the workflow the owner registered as a trusted publisher for @finsour/mcp (RELEASING.md,
+# "One-time setup"). npm attaches the provenance record by itself when the repository is public and the publish comes
+# from a trusted publisher; there is no `--provenance` flag, so a first publish from a private repository still works.
+# Trusted publishing needs npm 11.5.1 or newer, which is newer than the npm that ships with Node 22.17, so the job
+# installs it.
+#
+# IMAGE: ghcr.io/finsour/finsour-mcp, linux/amd64 and linux/arm64 (the staging host is Arm). The container is hosted by
+# the owner in ap-south-1 (deploy/RUNBOOK.md builds it on the host from source); GHCR only distributes the image.
+#
+# The MCP Registry entry is NOT published here. It is a separate, deliberate step (RELEASING.md) after the npm package is
+# live, because the registry checks the published package.
+#
+# Actions are pinned by major version. PIN BY COMMIT SHA before the first real release: this workflow holds `id-token: write`
+# and `packages: write`, and a moved tag on a third-party action would run with them.
+
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and pack everything, publish nothing
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # 'true' on a manual run that left dry_run ticked; 'false' on a tag push.
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Refuse to publish from a branch
+        if: env.DRY_RUN != 'true' && github.ref_type != 'tag'
+        run: |
+          echo "::error::A real release runs from a tag v<version>, not from ${GITHUB_REF}."
+          exit 1
+
+      - name: Check out the MCP server
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install the MCP server
+        run: npm ci --ignore-scripts
+
+      - name: Verify the MCP server
+        run: npm run verify
+
+      - name: Check the release files agree
+        id: check
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$DRY_RUN" = 'true' ]; then
+            # A rehearsal: list what still stops a release without failing, so the build steps after it still run. The check writes its outputs before it exits either way.
+            node scripts/release-check.mjs || echo "::warning::release-check lists problems that stop a real release (see above)"
+          else
+            node scripts/release-check.mjs --publish --tag "$REF_NAME"
+          fi
+
+  npm:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the MCP server
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+
+      - name: Use an npm that supports trusted publishing
+        run: npm install --global npm@11.5.1
+
+      - name: Install and build
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      # npm 11 refuses to publish a prerelease version without a tag; a prerelease such as `1.1.0-beta.0` goes out under its
+      # prerelease name (`beta`), a stable version as `latest`.
+      - name: Pick the dist-tag
+        id: tag
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          case "$VERSION" in
+            *-*)
+              pre="${VERSION#*-}"
+              echo "dist_tag=${pre%%.*}" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+      - name: Show what would be published (dry run)
+        if: env.DRY_RUN == 'true'
+        run: npm pack --dry-run
+
+      - name: Publish to npm
+        if: env.DRY_RUN != 'true'
+        env:
+          DIST_TAG: ${{ steps.tag.outputs.dist_tag }}
+        run: npm publish --access public --tag "$DIST_TAG"
+
+  docker:
+    needs: [verify, npm]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the MCP server
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up QEMU (the Arm image)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: env.DRY_RUN != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Name the image
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/finsour/finsour-mcp
+          flavor: |
+            latest=false
+          tags: |
+            type=raw,value=${{ needs.verify.outputs.version }}
+            type=raw,value=latest,enable=${{ !contains(needs.verify.outputs.version, '-') }}
+
+      - name: Build, and push unless this is a dry run
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.DRY_RUN != 'true' }}
+          pull: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            GIT_SHA=${{ github.sha }}
+
+  mcpb:
+    needs: [verify, npm]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the MCP server
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install and build
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Pack the extension
+        run: node scripts/pack-mcpb.mjs
+
+      - name: Record the bundle's checksum
+        run: sha256sum release/*.mcpb >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the bundle with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: finsour-mcp-extension
+          path: release/*.mcpb
+          if-no-files-found: error
+
+      - name: Attach the bundle to the GitHub release
+        if: env.DRY_RUN != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.mcpb
+          prerelease: ${{ contains(needs.verify.outputs.version, '-') }}
+          generate_release_notes: false
